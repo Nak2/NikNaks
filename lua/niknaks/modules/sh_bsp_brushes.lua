@@ -180,6 +180,12 @@ do
 	local MAX_MAP_COORD = 16384
 	local CLIP_EPS      = 0.01
 
+	local function classify( d )
+		if d > CLIP_EPS then return 1 end
+		if d < -CLIP_EPS then return -1 end
+		return 0
+	end
+
 	---Clip poly
 	local function clipPoly( verts, nx, ny, nz, dist )
 		local nv = #verts
@@ -190,8 +196,10 @@ do
 			local b  = verts[i % nv + 1]
 			local da = nx * a.x + ny * a.y + nz * a.z - dist
 			local db = nx * b.x + ny * b.y + nz * b.z - dist
-			if da <= CLIP_EPS then out[#out + 1] = a end
-			if ( da > CLIP_EPS ) ~= ( db > CLIP_EPS ) then
+			local sa, sb = classify( da ), classify( db )
+			if sa <= 0 then out[#out + 1] = a end
+			if sa == 0 then clips[#clips + 1] = a end
+			if sa ~= 0 and sb ~= 0 and sa ~= sb then
 				local t = da / ( da - db )
 				local p = Vector( a.x + ( b.x - a.x ) * t,
 				                  a.y + ( b.y - a.y ) * t,
@@ -201,6 +209,16 @@ do
 			end
 		end
 		return out, clips
+	end
+
+	--- True if any vertex of the current solid lies strictly in front of the plane.
+	local function planeCuts( polys, nx, ny, nz, dist )
+		for _, poly in ipairs( polys ) do
+			for _, v in ipairs( poly.v ) do
+				if nx * v.x + ny * v.y + nz * v.z - dist > CLIP_EPS then return true end
+			end
+		end
+		return false
 	end
 
 	local function sortCapPoly( pts, nx, ny, nz )
@@ -273,35 +291,37 @@ do
 
 		for _, pl in ipairs( planelist ) do
 			local pnx, pny, pnz, pd = pl.nx, pl.ny, pl.nz, pl.dist
-			local newPolys, capPts = {}, {}
+			if planeCuts( polys, pnx, pny, pnz, pd ) then
+				local newPolys, capPts = {}, {}
 
-			for _, poly in ipairs( polys ) do
-				local clipped, clips = clipPoly( poly.v, pnx, pny, pnz, pd )
-				if #clipped >= 3 then
-					newPolys[#newPolys + 1] = { n = poly.n, v = clipped }
-				end
-				for _, cp in ipairs( clips ) do capPts[#capPts + 1] = cp end
-			end
-
-			-- Build cap polygon from the intersection edge points.
-			if #capPts >= 3 then
-				local unique = {}
-				for _, p in ipairs( capPts ) do
-					local dup = false
-					for _, u in ipairs( unique ) do
-						if math.abs( p.x - u.x ) < 0.1
-						and math.abs( p.y - u.y ) < 0.1
-						and math.abs( p.z - u.z ) < 0.1 then dup = true; break end
+				for _, poly in ipairs( polys ) do
+					local clipped, clips = clipPoly( poly.v, pnx, pny, pnz, pd )
+					if #clipped >= 3 then
+						newPolys[#newPolys + 1] = { n = poly.n, v = clipped }
 					end
-					if not dup then unique[#unique + 1] = p end
+					for _, cp in ipairs( clips ) do capPts[#capPts + 1] = cp end
 				end
-				if #unique >= 3 then
-					local sorted = sortCapPoly( unique, pnx, pny, pnz )
-					newPolys[#newPolys + 1] = { n = Vector( pnx, pny, pnz ), v = sorted }
-				end
-			end
 
-			polys = newPolys
+				-- Build cap polygon from the intersection edge points.
+				if #capPts >= 3 then
+					local unique = {}
+					for _, p in ipairs( capPts ) do
+						local dup = false
+						for _, u in ipairs( unique ) do
+							if math.abs( p.x - u.x ) < 0.1
+							and math.abs( p.y - u.y ) < 0.1
+							and math.abs( p.z - u.z ) < 0.1 then dup = true; break end
+						end
+						if not dup then unique[#unique + 1] = p end
+					end
+					if #unique >= 3 then
+						local sorted = sortCapPoly( unique, pnx, pny, pnz )
+						newPolys[#newPolys + 1] = { n = Vector( pnx, pny, pnz ), v = sorted }
+					end
+				end
+
+				polys = newPolys
+			end
 		end
 
 		local tris = {}
