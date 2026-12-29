@@ -531,7 +531,8 @@ do
 			end_dist = ex * nx + ey * ny + ez * nz - pdist
 		end
 
-		if start_dist >= 0 and end_dist >= 0 then
+		-- Both 0 = the line is inside the plane, the last case checks both sides
+		if start_dist > 0 and end_dist > 0 then
 			return rayCastNode( node.children[1], startFraction, endFraction, sx, sy, sz, ex, ey, ez, trace, mask, anyHit )
 		elseif start_dist < 0 and end_dist < 0 then
 			return rayCastNode( node.children[2], startFraction, endFraction, sx, sy, sz, ex, ey, ez, trace, mask, anyHit )
